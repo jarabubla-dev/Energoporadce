@@ -108,6 +108,45 @@
   #admin-send:hover    { background: #333; }
   #admin-send:disabled { background: #ccc; cursor: default; }
 
+  /* ===== MOBILNÍ LAYOUT ===== */
+  @media (max-width: 600px) {
+    #sidebar {
+      position: fixed; inset: 0; z-index: 100;
+      width: 100%; transition: transform 0.25s ease;
+    }
+    #sidebar.hidden-mobile {
+      transform: translateX(-100%);
+    }
+    #main {
+      position: fixed; inset: 0; z-index: 99;
+      display: none; flex-direction: column;
+    }
+    #main.active-mobile {
+      display: flex;
+    }
+    #chat-topbar {
+      padding: 10px 14px;
+    }
+    #back-btn {
+      display: flex !important;
+    }
+    #reply-area {
+      padding: 10px;
+    }
+    #chat-box-wrapper {
+      flex: 1; overflow: hidden; display: flex; flex-direction: column;
+    }
+  }
+
+  #back-btn {
+    display: none;
+    align-items: center; gap: 6px;
+    background: none; border: none; color: #111;
+    font-size: 14px; font-weight: 500; cursor: pointer;
+    padding: 0; margin-right: 10px;
+  }
+  #back-btn svg { width: 20px; height: 20px; fill: #111; }
+
   /* Toast */
   #toast {
     position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
@@ -156,9 +195,13 @@
 
   <!-- Aktivní konverzace (skryta dokud není vybraná) -->
   <div id="chat-topbar" style="display:none">
+    <button id="back-btn" onclick="goBack()">
+      <svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+      Zpět
+    </button>
     <div id="chat-topbar-info">
       <h2 id="topbar-name">—</h2>
-      <p id="topbar-sub">—</p>
+      <p id="topbar-sub" style="display:none">—</p>
     </div>
   </div>
 
@@ -342,9 +385,22 @@
     });
   }
 
+  function isMobile() { return window.innerWidth <= 600; }
+
+  function goBack() {
+    document.getElementById("sidebar").classList.remove("hidden-mobile");
+    document.getElementById("main").classList.remove("active-mobile");
+  }
+
   function openSession(sessionId) {
     activeSession = sessionId;
     if (sessions[sessionId]) sessions[sessionId].unread = 0;
+
+    // Na mobilu přepni na hlavní panel
+    if (isMobile()) {
+      document.getElementById("sidebar").classList.add("hidden-mobile");
+      document.getElementById("main").classList.add("active-mobile");
+    }
 
     // Zobraz UI – s ochranou proti null
     const emptyState   = document.getElementById("empty-state");
