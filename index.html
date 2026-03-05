@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin – Live Chat</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: #f4f4f4; height: 100vh; display: flex; overflow: hidden;
+  }
+
+  /* ===== SIDEBAR – seznam konverzací ===== */
+  #sidebar {
+    width: 280px; background: #111; color: #fff;
+    display: flex; flex-direction: column; flex-shrink: 0;
+  }
+  #sidebar-header {
+    padding: 20px 18px 16px; border-bottom: 1px solid #222;
+  }
+  #sidebar-header h1 { font-size: 16px; font-weight: 600; }
+  #sidebar-header p  { font-size: 12px; color: #666; margin-top: 3px; }
+
+  #session-list { flex: 1; overflow-y: auto; }
+  #session-list::-webkit-scrollbar { width: 4px; }
+  #session-list::-webkit-scrollbar-thumb { background: #333; }
+
+  .session-item {
+    padding: 14px 18px; cursor: pointer;
+    border-bottom: 1px solid #1a1a1a; transition: background 0.15s;
+    position: relative;
+  }
+  .session-item:hover  { background: #1a1a1a; }
+  .session-item.active { background: #222; }
+  .session-name  { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .session-preview { font-size: 11.5px; color: #666; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .session-time  { font-size: 10px; color: #555; margin-top: 3px; }
+  .unread-dot {
+    position: absolute; top: 50%; right: 14px; transform: translateY(-50%);
+    width: 8px; height: 8px; background: #e74c3c; border-radius: 50%;
+    display: none;
+  }
+  .session-item.unread .unread-dot { display: block; }
+
+  #no-sessions {
+    padding: 30px 18px; color: #555; font-size: 13px; text-align: center;
+  }
+
+  /* ===== MAIN – konverzace ===== */
+  #main {
+    flex: 1; display: flex; flex-direction: column; overflow: hidden;
+  }
+
+  #chat-topbar {
+    padding: 14px 20px; background: #fff;
+    border-bottom: 1px solid #efefef;
+    display: flex; align-items: center; justify-content: space-between;
+    flex-shrink: 0;
+  }
+  #chat-topbar-info h2 { font-size: 15px; font-weight: 600; }
+  #chat-topbar-info p  { font-size: 12px; color: #999; margin-top: 2px; }
+
+  #admin-messages {
+    flex: 1; overflow-y: auto; padding: 20px;
+    display: flex; flex-direction: column; gap: 10px;
+    background: #f9f9f9;
+  }
+  #admin-messages::-webkit-scrollbar { width: 4px; }
+  #admin-messages::-webkit-scrollbar-thumb { background: #ddd; border-radius: 4px; }
+
+  .msg-wrap { display: flex; flex-direction: column; max-width: 70%; }
+  .msg-wrap.user  { align-self: flex-start; align-items: flex-start; }
+  .msg-wrap.agent { align-self: flex-end; align-items: flex-end; }
+
+  .msg { padding: 10px 14px; border-radius: 16px; font-size: 14px; line-height: 1.5; word-break: break-word; }
+  .msg.user  { background: #efefef; color: #111; border-bottom-left-radius: 4px; }
+  .msg.agent { background: #111; color: #fff; border-bottom-right-radius: 4px; }
+  .msg-meta  { font-size: 10.5px; color: #bbb; margin-top: 4px; }
+  .msg-label { font-weight: 500; }
+
+  #empty-state {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; color: #bbb; gap: 10px;
+  }
+  #empty-state svg { width: 48px; height: 48px; fill: #ddd; }
+  #empty-state p { font-size: 14px; }
+
+  #reply-area {
+    padding: 14px 20px; border-top: 1px solid #efefef;
+    background: #fff; display: flex; gap: 10px; flex-shrink: 0;
+  }
+  #reply-area.hidden { display: none; }
+  #admin-input {
+    flex: 1; border: 1px solid #e0e0e0; border-radius: 12px;
+    padding: 10px 14px; font-size: 14px; outline: none;
+    resize: none; font-family: inherit; max-height: 100px;
+    transition: border 0.2s; line-height: 1.4;
+  }
+  #admin-input:focus { border-color: #111; }
+  #admin-send {
+    padding: 0 20px; height: 44px; background: #111; color: #fff;
+    border: none; border-radius: 12px; cursor: pointer; font-size: 13.5px;
+    font-weight: 500; transition: background 0.2s; white-space: nowrap;
+    align-self: flex-end;
+  }
+  #admin-send:hover    { background: #333; }
+  #admin-send:disabled { background: #ccc; cursor: default; }
+
+  /* Toast */
+  #toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    background: #111; color: #fff; padding: 10px 20px; border-radius: 10px;
+    font-size: 13px; opacity: 0; transition: opacity 0.3s; pointer-events: none;
+    z-index: 9999;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<!-- ===== LOGIN SCREEN ===== -->
+<div id="login-screen" style="display:none; position:fixed; inset:0; background:#111; z-index:9999; flex-direction:column; align-items:center; justify-content:center; gap:20px;">
+  <div style="font-size:40px;">💬</div>
+  <h2 style="color:#fff; font-family:-apple-system,sans-serif; margin:0; font-size:20px;">Live Chat Admin</h2>
+  <p style="color:#666; font-family:-apple-system,sans-serif; margin:0; font-size:14px;">Přihlaste se pro přístup</p>
+  <button onclick="window._signIn()" style="margin-top:8px; padding:12px 28px; background:#fff; border:none; border-radius:12px; font-size:14px; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:10px;">
+    <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.08 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-3.59-13.46-8.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+    Přihlásit se přes Google
+  </button>
+</div>
+
+<!-- ===== APP ===== -->
+<div id="app-screen" style="display:none; width:100%; height:100vh; flex-direction:row;">
+
+<!-- ===== SIDEBAR ===== -->
+<div id="sidebar">
+  <div id="sidebar-header">
+    <h1>💬 Live Chat Admin</h1>
+    <p id="admin-email" style="font-size:11px; color:#555; margin-top:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></p>
+    <button onclick="window._signOut()" style="margin-top:8px; background:#222; border:none; color:#888; font-size:11px; padding:5px 10px; border-radius:6px; cursor:pointer; width:100%; text-align:left;">Odhlásit se</button>
+  </div>
+  <div id="session-list">
+    <div id="no-sessions">Zatím žádné konverzace</div>
+  </div>
+</div>
+
+<!-- ===== MAIN ===== -->
+<div id="main">
+  <!-- Prázdný stav -->
+  <div id="empty-state">
+    <svg viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/></svg>
+    <p>Vyberte konverzaci vlevo</p>
+  </div>
+
+  <!-- Aktivní konverzace (skryta dokud není vybraná) -->
+  <div id="chat-topbar" style="display:none">
+    <div id="chat-topbar-info">
+      <h2 id="topbar-name">—</h2>
+      <p id="topbar-sub">—</p>
+    </div>
+  </div>
+
+  <div id="admin-messages" style="display:none"></div>
+
+  <div id="reply-area" class="hidden">
+    <textarea id="admin-input" rows="1" placeholder="Napište odpověď…"
+      onkeydown="handleAdminKey(event)"
+      oninput="autoResize(this)"></textarea>
+    <button id="admin-send" onclick="sendReply()">Odeslat</button>
+  </div>
+</div>
+
+</div> <!-- end app-screen -->
+
+<div id="toast"></div>
+
+<!-- ===== FIREBASE ===== -->
+<script type="module">
+  import { initializeApp }
+    from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getDatabase, ref, onChildAdded, onValue, push, serverTimestamp, get, set }
+    from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+  import { getAuth, signInWithPopup, signOut, onAuthStateChanged, GoogleAuthProvider }
+    from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+
+  // ================================================
+  // ⚠️  NAHRAĎTE SVOU FIREBASE KONFIGURACÍ
+  //     (stejná jako v chat-widget.html)
+  // ================================================
+  const firebaseConfig = {
+    apiKey:            "AIzaSyBKR48sy7BWLieD_LUudtaWqc8q8ZZEcF0",
+    authDomain:        "energoporadce-67521.firebaseapp.com",
+    databaseURL:       "https://energoporadce-67521-default-rtdb.europe-west1.firebasedatabase.app",
+    projectId:         "energoporadce-67521",
+    storageBucket:     "energoporadce-67521.firebasestorage.app",
+    messagingSenderId: "629097264879",
+    appId:             "1:629097264879:web:89d894d0c7c1c35b53cd1a",
+    measurementId:     "G-RJVDS3HV9P"
+  };
+  // ================================================
+
+  const app      = initializeApp(firebaseConfig, "admin");
+  const db       = getDatabase(app);
+  const auth     = getAuth(app);
+  const provider = new GoogleAuthProvider();
+  window._db = db;
+
+  const ADMIN_EMAIL = "jarabubla@gmail.com";
+
+  // Přihlášení
+  window._signIn = function() {
+    signInWithPopup(auth, provider).catch(err => {
+      showToast("Chyba přihlášení: " + err.message);
+    });
+  };
+
+  window._signOut = function() {
+    signOut(auth);
+  };
+
+  const chatsRef = ref(db, "chats");
+
+  // Sleduj stav přihlášení
+  onAuthStateChanged(auth, (user) => {
+    if (user && user.email === ADMIN_EMAIL) {
+      // Přihlášen jako správný admin
+      document.getElementById("login-screen").style.display = "none";
+      document.getElementById("app-screen").style.display  = "flex";
+      document.getElementById("admin-email").textContent   = user.email;
+      startListening();
+    } else {
+      // Nepřihlášen nebo jiný účet
+      document.getElementById("login-screen").style.display = "flex";
+      document.getElementById("app-screen").style.display   = "none";
+      if (user && user.email !== ADMIN_EMAIL) {
+        showToast("⛔ Tento účet nemá přístup");
+        signOut(auth);
+      }
+    }
+  });
+
+  function startListening() {
+
+  // Sleduj všechny konverzace včetně změn
+  onValue(chatsRef, (snap) => {
+    if (!snap.exists()) return;
+    Object.keys(snap.val()).forEach(sessionId => {
+      window._registerSession(sessionId);
+    });
+  });
+
+  window._loadMessages = function(sessionId) {
+    const msgsRef = ref(db, "chats/" + sessionId + "/messages");
+    // Nejdřív načti celé historii přes onValue
+    onValue(msgsRef, (snap) => {
+      if (!snap.exists()) return;
+      const msgs = snap.val();
+      Object.keys(msgs).forEach(msgId => {
+        window._handleIncomingMsg(sessionId, msgId, msgs[msgId]);
+      });
+    }, { onlyOnce: true });
+    // Pak sleduj nové zprávy
+    onChildAdded(msgsRef, (snap) => {
+      window._handleIncomingMsg(sessionId, snap.key, snap.val());
+    });
+  };
+
+  } // end startListening
+
+  window._sendAgentMsg = function(sessionId, text) {
+    const msgsRef = ref(db, "chats/" + sessionId + "/messages");
+    return push(msgsRef, {
+      text,
+      sender: "agent",
+      timestamp: serverTimestamp()
+    });
+  };
+
+  // Notifikace prohlížeče
+  if (Notification.permission === "default") Notification.requestPermission();
+</script>
+
+<script>
+  const sessions   = {};      // sessionId -> { messages[], unread, lastText }
+  let activeSession = null;
+  const renderedMsgIds = {};  // sessionId -> Set
+
+  function _registerSession(sessionId) {
+    if (sessions[sessionId]) return;
+    sessions[sessionId] = { messages: [], unread: 0, lastText: "" };
+    renderedMsgIds[sessionId] = new Set();
+    window._loadMessages(sessionId);
+    renderSidebar();
+  }
+
+  function _handleIncomingMsg(sessionId, msgId, msg) {
+    const s = sessions[sessionId];
+    if (!s) return;
+    if (renderedMsgIds[sessionId].has(msgId)) return;
+    renderedMsgIds[sessionId].add(msgId);
+
+    s.messages.push({ id: msgId, ...msg });
+    s.lastText = msg.text;
+
+    if (msg.sender === "user" && activeSession !== sessionId) {
+      s.unread++;
+      notifyBrowser(sessionId, msg.text);
+    }
+
+    renderSidebar();
+    if (activeSession === sessionId) renderMessages(sessionId);
+  }
+  window._handleIncomingMsg = _handleIncomingMsg;
+
+  function renderSidebar() {
+    const list  = document.getElementById("session-list");
+    if (!list) return;
+    const noSes = document.getElementById("no-sessions");
+
+    const keys = Object.keys(sessions);
+
+    if (noSes) noSes.style.display = keys.length === 0 ? "block" : "none";
+    if (keys.length === 0) return;
+
+    list.innerHTML = "";
+    keys.forEach(id => {
+      const s = sessions[id];
+      const el = document.createElement("div");
+      el.className = "session-item" + (id === activeSession ? " active" : "") + (s.unread > 0 ? " unread" : "");
+      el.dataset.id = id;
+      el.onclick = () => openSession(id);
+
+      const shortId = id.slice(-8);
+      el.innerHTML = `
+        <div class="session-name">Zákazník #${shortId}</div>
+        <div class="session-preview">${escHtml(s.lastText || "—")}</div>
+        <div class="unread-dot"></div>
+      `;
+      list.appendChild(el);
+    });
+  }
+
+  function openSession(sessionId) {
+    activeSession = sessionId;
+    if (sessions[sessionId]) sessions[sessionId].unread = 0;
+
+    // Zobraz UI – s ochranou proti null
+    const emptyState   = document.getElementById("empty-state");
+    const chatTopbar   = document.getElementById("chat-topbar");
+    const adminMsgs    = document.getElementById("admin-messages");
+    const replyArea    = document.getElementById("reply-area");
+
+    if (emptyState)  emptyState.style.display    = "none";
+    if (chatTopbar)  chatTopbar.style.display     = "flex";
+    if (adminMsgs)   adminMsgs.style.display      = "flex";
+    if (replyArea)   replyArea.classList.remove("hidden");
+
+    const shortId = sessionId.slice(-8);
+    document.getElementById("topbar-name").textContent = "Zákazník #" + shortId;
+    document.getElementById("topbar-sub").textContent  = "Session ID: " + sessionId;
+
+    renderMessages(sessionId);
+    renderSidebar();
+    document.getElementById("admin-input").focus();
+  }
+
+  function renderMessages(sessionId) {
+    const container = document.getElementById("admin-messages");
+    container.innerHTML = "";
+    (sessions[sessionId]?.messages || []).forEach(msg => {
+      const wrap = document.createElement("div");
+      wrap.className = "msg-wrap " + msg.sender;
+
+      const bubble = document.createElement("div");
+      bubble.className = "msg " + msg.sender;
+      bubble.textContent = msg.text;
+
+      const meta = document.createElement("div");
+      meta.className = "msg-meta";
+      meta.textContent = msg.sender === "user" ? "Zákazník" : "Vy";
+
+      wrap.appendChild(bubble);
+      wrap.appendChild(meta);
+      container.appendChild(wrap);
+    });
+    container.scrollTop = container.scrollHeight;
+  }
+
+  function sendReply() {
+    if (!activeSession) return;
+    const input = document.getElementById("admin-input");
+    const btn   = document.getElementById("admin-send");
+    const text  = input.value.trim();
+    if (!text) return;
+
+    btn.disabled = true;
+    input.value  = "";
+    input.style.height = "auto";
+
+    window._sendAgentMsg(activeSession, text)
+      .then(() => { showToast("Odesláno ✓"); })
+      .catch(() => { showToast("❌ Chyba odeslání"); })
+      .finally(() => { btn.disabled = false; });
+  }
+
+  function handleAdminKey(e) {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendReply(); }
+  }
+
+  function autoResize(el) {
+    el.style.height = "auto";
+    el.style.height = Math.min(el.scrollHeight, 100) + "px";
+  }
+
+  function notifyBrowser(sessionId, text) {
+    if (Notification.permission === "granted") {
+      new Notification("💬 Nová zpráva", {
+        body: text.slice(0, 80),
+        icon: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%23111' d='M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z'/></svg>"
+      });
+    }
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    setTimeout(() => t.classList.remove("show"), 2500);
+  }
+
+  function escHtml(s) {
+    return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  }
+</script>
+</body>
+</html>
